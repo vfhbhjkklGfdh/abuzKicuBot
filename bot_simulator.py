@@ -80,22 +80,26 @@ class BotSimulator:
         return clicked
 
     def fetch_ad(self) -> bool:
+        self.log("Calling API fetch_portfolio...")
         portfolio = self.api.fetch_portfolio()
         if not portfolio:
-            self.log("Failed to fetch portfolio")
+            self.log("API Error: Failed to fetch portfolio")
             return False
 
+        self.log(f"API Response: view_threshold_seconds={portfolio.get('view_threshold_seconds')}, kill={portfolio.get('kill')}, balances={portfolio.get('balances')}")
+        
         ads = portfolio.get('ads', [])
         if not ads:
-            self.log("Portfolio empty")
+            self.log("API Response: Portfolio has no ads")
             return False
 
         self.current_ad = ads[0]
-        self.log(f"Ad fetched: {self.current_ad.get('title_text', 'N/A')}")
+        self.log(f"Ad fetched successfully: ID={self.current_ad.get('ad_id')}, Title='{self.current_ad.get('title_text')}', ClickURL='{self.current_ad.get('click_url')}', SessionToken='{self.current_ad.get('session_token')[:15]}...'")
         return True
 
     def simulate_impression(self, surface: str = "statusline") -> bool:
         if not self.current_ad:
+            self.log("Error: No current ad set for impression")
             return False
 
         ad_id = self.current_ad['ad_id']
@@ -104,8 +108,11 @@ class BotSimulator:
         session_nonce = generate_session_nonce()
         corr = f"bot.{ad_id}.{int(time.time())}"
 
+        self.log(f"Starting impression simulation: ad_id={ad_id}, campaign_id={campaign_id}, session_nonce={session_nonce}, corr={corr}")
+
         try:
             # impression_rendered
+            self.log("Sending metric: impression_rendered...")
             status = self.api.send_metric(
                 event_type='impression_rendered',
                 ad_id=ad_id,
@@ -115,16 +122,19 @@ class BotSimulator:
                 session_nonce=session_nonce,
                 corr=corr
             )
+            self.log(f"Metric [impression_rendered] response status: {status}")
 
             if status and 200 <= status < 300:
                 self.stats['impressions_rendered'] += 1
             else:
                 self.stats['errors'] += 1
+                self.log(f"Error: impression_rendered failed with status {status}")
                 return False
 
             time.sleep(0.5)
 
             # impression_viewable
+            self.log("Sending metric: impression_viewable...")
             status = self.api.send_metric(
                 event_type='impression_viewable',
                 ad_id=ad_id,
@@ -136,11 +146,13 @@ class BotSimulator:
                 view_pct=100,
                 corr=corr
             )
+            self.log(f"Metric [impression_viewable] response status: {status}")
 
             if status and 200 <= status < 300:
                 self.stats['impressions_viewable'] += 1
             else:
                 self.stats['errors'] += 1
+                self.log(f"Warning: impression_viewable failed with status {status}")
 
             # view_tick cycles
             elapsed_ms = 0
@@ -148,12 +160,14 @@ class BotSimulator:
 
             while elapsed_ms < config.VIEW_THRESHOLD_MS:
                 if self.should_stop:
+                    self.log("Stop requested during view ticks")
                     return False
 
                 time.sleep(config.VIEW_TICK_INTERVAL_MS / 1000.0)
                 elapsed_ms += config.VIEW_TICK_INTERVAL_MS
                 tick_count += 1
 
+                self.log(f"Sending metric: view_tick ({elapsed_ms}ms)...")
                 status = self.api.send_metric(
                     event_type='view_tick',
                     ad_id=ad_id,
@@ -164,11 +178,13 @@ class BotSimulator:
                     visible_ms=elapsed_ms,
                     corr=corr
                 )
+                self.log(f"Metric [view_tick] ({elapsed_ms}ms) response status: {status}")
 
                 if status and 200 <= status < 300:
                     self.stats['view_ticks'] += 1
 
             # view_threshold_met
+            self.log("Sending metric: view_threshold_met...")
             status = self.api.send_metric(
                 event_type='view_threshold_met',
                 ad_id=ad_id,
@@ -182,12 +198,14 @@ class BotSimulator:
                 view_ms=config.VIEW_THRESHOLD_MS,
                 corr=corr
             )
+            self.log(f"Metric [view_threshold_met] response status: {status}")
 
             if status and 200 <= status < 300:
                 self.stats['view_thresholds_met'] += 1
-                self.log("Credits earned")
+                self.log("Credits earned successfully")
             else:
                 self.stats['errors'] += 1
+                self.log(f"Error: view_threshold_met failed with status {status}")
 
             self.stats['total_sessions'] += 1
             return True
@@ -199,6 +217,7 @@ class BotSimulator:
 
     def simulate_click(self, surface: str = "statusline", visible_ms: Optional[int] = None, open_url: bool = True) -> bool:
         if not self.current_ad:
+            self.log("Error: No current ad set for click simulation")
             return False
 
         ad_id = self.current_ad['ad_id']
@@ -210,7 +229,10 @@ class BotSimulator:
         if visible_ms is None:
             visible_ms = random.randint(config.DEBUG_CLICK_THRESHOLD_MS, 20000)
 
+        self.log(f"Starting click simulation: ad_id={ad_id}, campaign_id={campaign_id}, visible_ms={visible_ms}, url={click_url}")
+
         try:
+            self.log("Sending metric: click...")
             status = self.api.send_metric(
                 event_type='click',
                 ad_id=ad_id,
@@ -220,17 +242,20 @@ class BotSimulator:
                 visible_ms=visible_ms,
                 corr=corr
             )
+            self.log(f"Metric [click] response status: {status}")
 
             if status and 200 <= status < 300:
                 self.stats['clicks'] += 1
-                self.log("Click sent")
+                self.log("Click metric sent successfully")
 
                 if open_url and click_url:
+                    self.log(f"Opening click URL: {click_url}")
                     self._open_click_url(click_url)
 
                 return True
             else:
                 self.stats['errors'] += 1
+                self.log(f"Error: click metric failed with status {status}")
                 return False
 
         except Exception as e:
@@ -298,13 +323,29 @@ class BotSimulator:
                         balances = self.api.get_earnings()
                         if balances:
                             current_balance = float(balances.get('today_usd', '0'))
+                            lifetime_balance = float(balances.get('lifetime_usd', '0'))
+
+                            # Отримуємо старі значення для логування
+                            old_today_start = self.tracker.data.get('today_start_balance', 0.0)
+                            old_today_earned = self.tracker.data.get('today_earned_usd', 0.0)
+                            old_total_earned = self.tracker.data.get('total_earned_usd', 0.0)
 
                             # Оновлюємо tracker з балансом (для трекінгу центів)
                             self.tracker.update_stats(cycles=0, clicks=0, current_balance=current_balance)
 
+                            new_today_start = self.tracker.data.get('today_start_balance', 0.0)
+                            new_today_earned = self.tracker.data.get('today_earned_usd', 0.0)
+                            new_total_earned = self.tracker.data.get('total_earned_usd', 0.0)
+
+                            self.log(f"Balance updated. API: today_usd={current_balance}, lifetime_usd={lifetime_balance}. "
+                                     f"Tracker details: today_start_balance ({old_today_start} -> {new_today_start}), "
+                                     f"today_earned_usd ({old_today_earned} -> {new_today_earned}), "
+                                     f"total_earned_usd ({old_total_earned} -> {new_total_earned})")
+
                             # Синхронізуємо з Supabase
                             if self.supabase and self.bot_username:
                                 db_stats = self.tracker.get_db_stats(current_balance)
+                                self.log(f"Syncing stats to Supabase: {db_stats}")
                                 self.supabase.update_stats(self.bot_username, db_stats)
                     except Exception as e:
                         self.log(f"Balance/sync error: {e}")
@@ -325,9 +366,10 @@ class BotSimulator:
                                     if balances:
                                         current_balance = float(balances.get('today_usd', '0'))
                                         db_stats = self.tracker.get_db_stats(current_balance)
+                                        self.log(f"Syncing stats to Supabase after click: {db_stats}")
                                         self.supabase.update_stats(self.bot_username, db_stats)
                             except Exception as e:
-                                self.log(f"Sync error: {e}")
+                                self.log(f"Sync error after click: {e}")
 
                 rotation_delay_ms = random.randint(config.MIN_ROTATION_INTERVAL_MS, config.MAX_ROTATION_INTERVAL_MS)
                 delay_sec = rotation_delay_ms / 1000.0

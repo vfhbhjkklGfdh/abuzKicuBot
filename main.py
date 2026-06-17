@@ -43,6 +43,7 @@ async def main():
     dp.message.register(bot.start_command, Command("start"))
     dp.message.register(bot.status_command, Command("status"))
     dp.message.register(bot.balance_command, Command("b"))
+    dp.message.register(bot.logs_command, Command("logs"))
     dp.message.register(bot.set_delays_command, Command("set_delays"))
     dp.message.register(bot.set_click_prob_command, Command("set_click_prob"))
     dp.message.register(bot.sim_views_command, Command("sim_views"))

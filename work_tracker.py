@@ -57,26 +57,32 @@ class WorkTracker:
         except Exception as e:
             print(f"⚠️  Помилка збереження tracker: {e}")
 
+    def _check_day_change(self, current_balance: float):
+        """Перевіряє зміну дня або скидання балансу в API"""
+        today = datetime.utcnow().strftime('%Y-%m-%d')
+        day_changed = self.data.get('today_date') != today
+        balance_reset = current_balance < self.data.get('today_start_balance', 0.0)
+
+        if day_changed or balance_reset:
+            # Зберігаємо накопичений за день заробіток в загальний
+            if self.data.get('today_earned_usd', 0.0) > 0:
+                self.data['total_earned_usd'] = self.data.get('total_earned_usd', 0.0) + self.data.get('today_earned_usd', 0.0)
+            
+            self.data['today_date'] = today
+            self.data['today_start_balance'] = current_balance
+            self.data['today_earned_usd'] = 0.0
+            self._save()
+        else:
+            if 'today_start_balance' not in self.data:
+                self.data['today_start_balance'] = current_balance
+            self.data['today_earned_usd'] = current_balance - self.data['today_start_balance']
+
     def start_session(self, current_balance: float):
         """Початок нової сесії"""
         self.session_start_time = time.time()
         self.session_start_balance = current_balance
 
-        # Перевіряємо чи змінився день
-        today = datetime.utcnow().strftime('%Y-%m-%d')
-        if self.data.get('today_date') != today:
-            # Новий день - скидаємо денну статистику
-            self.data['today_date'] = today
-            self.data['today_start_balance'] = current_balance
-            # Зберігаємо вчорашній заробіток в історію
-            if self.data.get('today_earned_usd', 0) > 0:
-                self.data['total_earned_usd'] = self.data.get('total_earned_usd', 0.0) + self.data.get('today_earned_usd', 0.0)
-            self.data['today_earned_usd'] = 0.0
-        else:
-            # Той самий день - оновлюємо today_earned якщо баланс змінився
-            if 'today_start_balance' not in self.data:
-                self.data['today_start_balance'] = current_balance
-            self.data['today_earned_usd'] = current_balance - self.data['today_start_balance']
+        self._check_day_change(current_balance)
 
         self.data['last_session_start'] = datetime.utcnow().isoformat()
         self._save()
@@ -91,6 +97,7 @@ class WorkTracker:
 
         # Трекінг балансу для визначення заробітку центів
         if current_balance > 0:
+            self._check_day_change(current_balance)
             if 'last_balance_check' not in self.data or self.data['last_balance_check'] == 0:
                 self.data['last_balance_check'] = current_balance
                 self.data['runtime_at_last_cent'] = self.get_total_runtime_seconds()
@@ -197,6 +204,9 @@ class WorkTracker:
                 'avg_cycles_per_cent': float
             }
         """
+        if current_balance > 0:
+            self._check_day_change(current_balance)
+
         runtime_hours = self.get_runtime_hours()
 
         if runtime_hours < 0.01:

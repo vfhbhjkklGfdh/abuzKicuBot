@@ -1,7 +1,3 @@
-"""
-Telegram Bot для Kickbacks Backend Simulator
-Мінімалістичний інтерфейс з повним функціоналом
-"""
 import os
 import asyncio
 import logging
@@ -11,7 +7,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, FSInputFile
 from aiogram.filters import Command
 
 from auth import AuthClient
@@ -41,7 +37,7 @@ log_manager = LogManager()
 status_manager = StatusManager()
 settings_manager = SettingsManager()
 simulator = None
-current_task = None  # Поточна активна задача
+current_task = None
 
 async def init_supabase_and_username(bot: Bot):
     global supabase_client, bot_username
@@ -318,6 +314,49 @@ async def balance_command(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Refresh", callback_data="balance_refresh")]])
 
     await message.answer(text, reply_markup=keyboard)
+
+
+@check_access
+async def logs_command(message: Message):
+    """Команда /logs - відправляє файл логів у форматі .txt"""
+    try:
+        from log_manager import LOGS_FILE
+        import json
+        import os
+
+        if not LOGS_FILE.exists():
+            await message.answer("Файл логів порожній або не існує.")
+            return
+
+        # Читаємо логи з JSON
+        try:
+            data = json.loads(LOGS_FILE.read_text(encoding='utf-8'))
+            logs = data.get('logs', [])
+        except Exception as e:
+            await message.answer(f"Помилка читання JSON логів: {e}")
+            return
+
+        if not logs:
+            await message.answer("Немає записів у логах.")
+            return
+
+        # Створюємо тимчасовий txt файл
+        txt_path = LOGS_FILE.with_suffix('.txt')
+        txt_path.write_text("\n".join(logs), encoding='utf-8')
+
+        # Відправляємо файл користувачу
+        document = FSInputFile(str(txt_path), filename="bot_logs.txt")
+        await message.answer_document(document, caption=f"Всього логів: {len(logs)}")
+
+        # Видаляємо тимчасовий txt файл
+        try:
+            if txt_path.exists():
+                os.remove(txt_path)
+        except:
+            pass
+
+    except Exception as e:
+        await message.answer(f"Помилка при відправці логів: {e}")
 
 
 @check_access
