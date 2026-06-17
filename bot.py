@@ -311,7 +311,7 @@ async def balance_command(message: Message):
     text = f"Balance [{timestamp}]:\n\n{balance_text}\n\n{stats_text}"
 
     # Кнопка оновлення
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Refresh", callback_data="balance_refresh")]])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Refresh", callback_data="balance_refresh_cmd")]])
 
     await message.answer(text, reply_markup=keyboard)
 
@@ -494,13 +494,13 @@ async def button_callback(query: CallbackQuery):
         text = f"Balance [{timestamp}]:\n\n{balance_text}\n\n{stats_text}"
 
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Refresh", callback_data="balance_refresh")],
+            [InlineKeyboardButton(text="Refresh", callback_data="balance_refresh_menu")],
             [InlineKeyboardButton(text="Back", callback_data="back")]
         ])
         await safe_reply(text, reply_markup=keyboard)
 
-    # Refresh балансу
-    elif data == "balance_refresh":
+    # Refresh балансу (з меню - показуємо кнопку Назад)
+    elif data == "balance_refresh_menu":
         balance_text = await get_balance_text()
         stats_text = await get_stats_text()
 
@@ -508,8 +508,21 @@ async def button_callback(query: CallbackQuery):
         text = f"Balance [{timestamp}]:\n\n{balance_text}\n\n{stats_text}"
 
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Refresh", callback_data="balance_refresh")],
+            [InlineKeyboardButton(text="Refresh", callback_data="balance_refresh_menu")],
             [InlineKeyboardButton(text="Back", callback_data="back")]
+        ])
+        await safe_reply(text, reply_markup=keyboard)
+
+    # Refresh балансу (з команди /b - без кнопки Назад)
+    elif data == "balance_refresh_cmd":
+        balance_text = await get_balance_text()
+        stats_text = await get_stats_text()
+
+        timestamp = datetime.now(ZoneInfo("Europe/Kyiv")).strftime('%Y-%m-%d %H:%M:%S')
+        text = f"Balance [{timestamp}]:\n\n{balance_text}\n\n{stats_text}"
+
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Refresh", callback_data="balance_refresh_cmd")]
         ])
         await safe_reply(text, reply_markup=keyboard)
 

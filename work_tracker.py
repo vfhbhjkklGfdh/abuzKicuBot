@@ -59,6 +59,11 @@ class WorkTracker:
 
     def _check_day_change(self, current_balance: float):
         """Перевіряє зміну дня або скидання балансу в API"""
+        # Автоматичне виправлення залишків старого багу (від'ємного накопиченого балансу)
+        if self.data.get('total_earned_usd', 0.0) < 0:
+            self.data['total_earned_usd'] = current_balance
+            self._save()
+
         today = datetime.utcnow().strftime('%Y-%m-%d')
         day_changed = self.data.get('today_date') != today
         balance_reset = current_balance < self.data.get('today_start_balance', 0.0)
